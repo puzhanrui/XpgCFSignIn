@@ -162,7 +162,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             guard let url = self?.webView.url else { return }
             UIApplication.shared.open(url)
         }
-        return UIMenu(children: [toggle, editStart, openSafari])
+        let showLog = UIAction(title: "查看登录日志", image: UIImage(systemName: "list.bullet")) { [weak self] _ in
+            guard let self else { return }
+            let log = UINavigationController(rootViewController: LogViewController())
+            self.present(log, animated: true)
+        }
+        return UIMenu(children: [toggle, editStart, openSafari, showLog])
     }
 
     // MARK: - Actions
@@ -173,6 +178,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func pullToRefresh() { webView.reload() }
 
     @objc private func loadStartPage() {
+        FlowLog.append("login-start", startURL.host ?? "")
         webView.load(URLRequest(url: startURL))
     }
 
@@ -281,12 +287,65 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let scheme = url.scheme?.lowercased() ?? ""
         let webSchemes: Set<String> = ["http", "https", "about", "blob", "data", "javascript"]
         if !webSchemes.contains(scheme) {
-            // QQ / WeChat / Alipay style app links: hand off to the real app.
-            UIApplication.shared.open(url)
+            // Login must stay inside this web view. The QQ one-click page
+            // links out with an app scheme (mqqapi/qq); opening QQ hands
+            // the OAuth callback to Safari instead, and the shell never
+            // receives the login, so the user loops back to the login page.
+            // Block the jump and keep the user on the in-webview QQ login
+            // (password / QR), which returns to the site in this web view.
+            FlowLog.append("login-app-jump-blocked", "\(scheme)://\(url.host ?? "")")
+            showLoginKeptInAppAlert()
             decisionHandler(.cancel)
             return
         }
+        if let rewritten = Self.pcLoginURL(for: url) {
+            FlowLog.append("login-rewrite-pc", "\(url.host ?? "")\(url.path)")
+            webView.load(URLRequest(url: rewritten))
+            decisionHandler(.cancel)
+            return
+        }
+        if url.host == "www.xpgweb.com", url.path.contains("callback.php") {
+            let hasCode = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.contains(where: { $0.name == "code" }) ?? false
+            FlowLog.append("login-callback", "code=\(hasCode ? "yes" : "no")")
+        }
         decisionHandler(.allow)
+    }
+
+    /// QQ serves its mobile one-click login (which jumps out to the QQ app)
+    /// when the authorize request says display=mobile, or when it arrives
+    /// via openmobile.qq.com. Rewrite it to the PC authorize page, whose
+    /// password / QR login completes inside the web view and whose callback
+    /// returns to the site in this same web view.
+    private static func pcLoginURL(for url: URL) -> URL? {
+        guard let host = url.host?.lowercased(),
+              host == "graph.qq.com" || host == "openmobile.qq.com",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return nil }
+        var items = components.queryItems ?? []
+        let display = items.first(where: { $0.name == "display" })?.value
+        guard host == "openmobile.qq.com" || display == "mobile" else { return nil }
+        if host == "openmobile.qq.com" {
+            components.host = "graph.qq.com"
+            components.path = "/oauth2.0/show"
+            if !items.contains(where: { $0.name == "which" }) {
+                items.append(URLQueryItem(name: "which", value: "Login"))
+            }
+        }
+        items.removeAll(where: { $0.name == "display" })
+        items.append(URLQueryItem(name: "display", value: "pc"))
+        components.queryItems = items
+        return components.url
+    }
+
+    private func showLoginKeptInAppAlert() {
+        guard presentedViewController == nil else { return }
+        let alert = UIAlertController(
+            title: "请在 App 内完成登录",
+            message: "已拦截跳 QQ / 微信 App 的登录：跳出去后授权结果回不到这个 App，会一直停在登录页。请在网页里用账号密码或扫码登录。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "知道了", style: .default))
+        present(alert, animated: true)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -296,11 +355,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.refreshControl?.endRefreshing()
         updateNavigationButtons()
+        if let url = webView.url {
+            FlowLog.append("login-page-loaded", "\(url.host ?? "")\(url.path)")
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         webView.scrollView.refreshControl?.endRefreshing()
         updateNavigationButtons()
+        FlowLog.append("login-nav-failed", (error as NSError).localizedDescription)
     }
 
     func webView(
