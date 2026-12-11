@@ -30,8 +30,11 @@ enum SessionStore {
             guard !kept.isEmpty else { return }
             // Store plain String keys: HTTPCookiePropertyKey is a struct
             // and cannot be archived as a dictionary key.
-            let props = kept.map { cookie in
-                Dictionary(uniqueKeysWithValues: cookie.properties.map {
+            // properties is an optional dictionary; unwrap it first, then
+            // map each (key, value) pair to a plain String key.
+            let props = kept.compactMap { cookie -> [String: Any]? in
+                guard let properties = cookie.properties else { return nil }
+                return Dictionary(uniqueKeysWithValues: properties.map {
                     ($0.key.rawValue, $0.value)
                 })
             }

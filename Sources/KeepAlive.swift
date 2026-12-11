@@ -30,7 +30,7 @@ final class KeepAlive: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: Keys.enabled) }
     }
 
-    private init() {
+    private override init() {
         NotificationCenter.default.addObserver(
             self, selector: #selector(didEnterBackground),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -109,8 +109,8 @@ final class KeepAlive: NSObject {
             .appendingPathComponent("silence.wav")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         var data = Data()
-        func u32(_ v: UInt32) { data.append(contentsOf: withUnsafeBytes(of: v.littleEndian, Array.init)) }
-        func u16(_ v: UInt16) { data.append(contentsOf: withUnsafeBytes(of: v.littleEndian, Array.init)) }
+        func u32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
         let sampleRate: UInt32 = 8000
         let samples: UInt32 = 8000
         let bytesPerSample: UInt16 = 2
