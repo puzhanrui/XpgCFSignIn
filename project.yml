@@ -16,8 +16,10 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: CF签到
-        CFBundleShortVersionString: "1.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.2"
+        CFBundleVersion: "3"
+        UIBackgroundModes:
+          - audio
         UILaunchStoryboardName: LaunchScreen
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations:

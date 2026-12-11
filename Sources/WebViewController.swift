@@ -48,10 +48,18 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        _ = KeepAlive.shared
         setUpWebView()
         setUpToolbar()
         setUpProgressView()
-        loadStartPage()
+        // Restore the saved login cookies first, then resume the last page
+        // instead of always restarting at the home page.
+        SessionStore.restore { [weak self] in
+            guard let self else { return }
+            let url = SessionStore.lastURL ?? self.startURL
+            FlowLog.append("login-start", "resume \(url.host ?? "")\(url.path)")
+            self.webView.load(URLRequest(url: url))
+        }
     }
 
     // MARK: - Setup
@@ -167,7 +175,16 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             let log = UINavigationController(rootViewController: LogViewController())
             self.present(log, animated: true)
         }
-        return UIMenu(children: [toggle, editStart, openSafari, showLog])
+        let keepAlive = UIAction(
+            title: "后台保活", image: UIImage(systemName: "moon.zzz"),
+            state: KeepAlive.shared.isEnabled ? .on : .off
+        ) { [weak self] _ in
+            KeepAlive.shared.isEnabled.toggle()
+            FlowLog.append("keepalive", "toggled \(KeepAlive.shared.isEnabled)")
+            // Rebuild the menu so the checkmark matches the new state.
+            self?.toolbar.items?.last?.menu = self?.makeMenu()
+        }
+        return UIMenu(children: [toggle, editStart, openSafari, showLog, keepAlive])
     }
 
     // MARK: - Actions
@@ -350,6 +367,20 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         updateNavigationButtons()
+        SessionStore.remember(url: webView.url)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // iOS killed the web content process while backgrounded (or under
+        // memory pressure): reload the current page instead of dropping
+        // back to the home page. Login cookies are in the data store, so
+        // the reload lands back in the logged-in session.
+        FlowLog.append("keepalive", "web content process terminated, reloading")
+        if let url = webView.url {
+            webView.load(URLRequest(url: url))
+        } else {
+            loadStartPage()
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -357,6 +388,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         updateNavigationButtons()
         if let url = webView.url {
             FlowLog.append("login-page-loaded", "\(url.host ?? "")\(url.path)")
+            SessionStore.remember(url: url)
+            if url.host == "www.xpgweb.com" { SessionStore.save() }
         }
     }
 
