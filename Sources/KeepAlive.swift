@@ -31,6 +31,7 @@ final class KeepAlive: NSObject {
     }
 
     private override init() {
+        super.init()
         NotificationCenter.default.addObserver(
             self, selector: #selector(didEnterBackground),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
