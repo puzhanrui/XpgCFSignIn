@@ -28,7 +28,13 @@ enum SessionStore {
                 keptHosts.contains(where: { cookie.domain.contains($0) })
             }
             guard !kept.isEmpty else { return }
-            let props = kept.compactMap { $0.properties }
+            // Store plain String keys: HTTPCookiePropertyKey is a struct
+            // and cannot be archived as a dictionary key.
+            let props = kept.map { cookie in
+                Dictionary(uniqueKeysWithValues: cookie.properties.map {
+                    ($0.key.rawValue, $0.value)
+                })
+            }
             guard let data = try? NSKeyedArchiver.archivedData(
                 withRootObject: props, requiringSecureCoding: false)
             else { return }
@@ -52,7 +58,10 @@ enum SessionStore {
         let group = DispatchGroup()
         var restored = 0
         for props in propsList {
-            guard let cookie = HTTPCookie(properties: props) else { continue }
+            let keyed = Dictionary(uniqueKeysWithValues: props.map {
+                (HTTPCookiePropertyKey(rawValue: $0.key), $0.value)
+            })
+            guard let cookie = HTTPCookie(properties: keyed) else { continue }
             group.enter()
             store.setCookie(cookie) {
                 restored += 1
