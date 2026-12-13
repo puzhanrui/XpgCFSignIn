@@ -62,9 +62,13 @@ if (mode === "panel") {
       if (e.cap) s += " ⚠疑似验证码";
       return s;
     });
+    var text = lines.join("\n");
+    // 面板不一定显示（订阅过期就不显示），手动运行的结果也会被忽略，
+    // 所以同时发一条通知，长按通知展开就能看全。
+    $notification.post("CF探路结果（" + list.length + "条）", "", text);
     $done({
       title: "CF探路结果（" + list.length + "条）",
-      content: lines.join("\n")
+      content: text
     });
   }
 } else if (mode === "clear") {
@@ -95,6 +99,10 @@ if (mode === "panel") {
         list2.push(entry);
       }
       save(list2);
+      // 领取多半是 POST，抓到就弹通知，让用户当场知道探路在工作。
+      if ($request.method === "POST") {
+        $notification.post("CF探路已记录", "POST " + u.path, "");
+      }
     }
   } catch (e) {}
   $done({});
