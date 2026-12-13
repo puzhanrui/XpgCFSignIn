@@ -23,8 +23,8 @@ var SLOT_KEY = "xpg_signin_capture_slot_v1";
 var ARM_KEY = "xpg_signin_capture_armed_v1"; // {slot, until} 抓取窗口，过期自动关
 var STATE_KEY = "xpg_signin_state_v1";
 
-var START_HOUR = 23;         // 每天几点开始（24 小时制）
-var START_MINUTE = 20;       // 每天几分开始
+var START_HOUR = 22;         // 每天几点开始（24 小时制，当天打完游戏后、零点前跑完）
+var START_MINUTE = 40;       // 每天几分开始
 var BATCH_CALLS = 150;       // 每批最多调用次数
 var BATCH_MS = 110000;       // 每批最长运行毫秒
 var CALL_DELAY_MS = 200;     // 两次调用间隔
@@ -197,14 +197,14 @@ if (mode === "capture") {
     } else {
       if (!state.notifiedStart) {
         state.notifiedStart = true;
-        notify("开始自动领取", "账号" + state.account + " 开始，一轮可能要跑很多次调用，分批进行。");
+        notify("开始自动领取", "账号" + state.account + " 开始，一轮可能要跑很多次调用，一口气跑完。");
       }
       state.startedAt = Date.now(); saveState();
       var accNow = accounts2[String(state.account)];
       var batchCalls = 0;
       var batchStart = Date.now();
-      var callCap = manual ? MAX_CALLS_PER_ACCOUNT * 2 : BATCH_CALLS;
-      var timeCap = manual ? 30 * 60 * 1000 : BATCH_MS;
+      var callCap = MAX_CALLS_PER_ACCOUNT * 2;
+      var timeCap = 60 * 60 * 1000;
 
       function accountDone(reason) {
         state.done[String(state.account)] = true;
