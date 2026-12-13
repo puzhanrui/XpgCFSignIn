@@ -20,6 +20,7 @@
 
 var ACC_KEY = "xpg_signin_accounts_v1";
 var SLOT_KEY = "xpg_signin_capture_slot_v1";
+var ARM_KEY = "xpg_signin_capture_armed_v1"; // {slot, until} 抓取窗口，过期自动关
 var STATE_KEY = "xpg_signin_state_v1";
 
 var START_HOUR = 23;         // 每天几点开始（24 小时制）
@@ -81,9 +82,10 @@ if (mode === "capture") {
     var path = pathOf($request.url);
     var code = queryValue($request.url, "code");
     var cookie = header($request.headers, "cookie");
-    if ((path === "/" || path === "/api.php") && code &&
+    var arm = readJSON(ARM_KEY, null);
+    var slot = (arm && arm.slot && Date.now() <= arm.until) ? String(arm.slot) : "";
+    if (slot && (path === "/" || path === "/api.php") && code &&
         cookie.indexOf("PHPSESSID") > -1) {
-      var slot = $persistentStore.read(SLOT_KEY) || "1";
       var accounts = readJSON(ACC_KEY, {});
       var old = accounts[slot] || {};
       if (old.cookie !== cookie || old.code !== code) {
@@ -105,8 +107,9 @@ if (mode === "capture") {
 } else if (mode === "set:1" || mode === "set:2") {
   var slot2 = mode.slice(4);
   $persistentStore.write(slot2, SLOT_KEY);
+  writeJSON(ARM_KEY, { slot: slot2, until: Date.now() + 5 * 60 * 1000 });
   notify("接下来抓账号" + slot2,
-    "现在去 Safari 登录账号" + slot2 + "并打开小苹果页面，抓到会弹通知。");
+    "5 分钟内去 Safari 登录账号" + slot2 + "并打开小苹果页面，抓到会弹通知。窗口过后自动关闭抓取，之后浏览别的账号不会覆盖。");
   $done({ title: "CF签到", content: "接下来抓账号" + slot2 });
 
 // ---------- 状态 ----------
@@ -116,7 +119,7 @@ if (mode === "capture") {
   var lines = [
     "账号1：" + (acc["1"] ? "已保存登录状态" : "未抓取"),
     "账号2：" + (acc["2"] ? "已保存登录状态" : "未抓取"),
-    "当前抓取槽位：账号" + ($persistentStore.read(SLOT_KEY) || "1"),
+    "抓取窗口：" + (function(){ var a=readJSON(ARM_KEY,null); return (a && Date.now()<=a.until) ? "账号"+a.slot+"（开启中）" : "已关闭"; })(),
     "每天开始时间：" + START_HOUR + ":" + ("0" + START_MINUTE).slice(-2)
   ];
   if (st && st.date) {
@@ -144,21 +147,34 @@ if (mode === "capture") {
   var manual = mode === "run";
   var accounts2 = readJSON(ACC_KEY, {});
   var state = readJSON(STATE_KEY, null);
-  if (!state || state.date !== today()) {
+  var skipRun = false;
+  if (!manual && state && state.lockUntil && Date.now() < state.lockUntil) {
+    skipRun = true; $done({}); // 已有领取在跑，定时任务不并发
+  } else if (!manual && (!state || state.date !== today()) &&
+             (function(){ var h=new Date().getHours(), m=new Date().getMinutes();
+               return h >= 8 && (h < START_HOUR || (h === START_HOUR && m < START_MINUTE)); })()) {
+    skipRun = true; $done({}); // 白天不自动开启新一轮，等 23:20；已开启的一轮可随时续跑
+  } else if (!state || state.date !== today()) {
     state = {
       date: today(), account: 1, calls: 0,
       done: {}, lastMsg: "", msgs: [], msgCounts: {}, errors: 0, notifiedStart: false
     };
   }
 
-  function saveState() { writeJSON(STATE_KEY, state); }
+  function saveState() { state.lockUntil = Date.now() + 150000; writeJSON(STATE_KEY, state); }
   function finish(title, body) {
-    saveState();
+    state.lockUntil = 0; writeJSON(STATE_KEY, state);
     if (title) notify(title, body);
     $done({ title: "CF签到", content: body || title || "" });
   }
 
-  if (state.done["1"] && state.done["2"]) {
+  if (skipRun) {
+    // 已在上面结束
+  } else if (manual && state.lockUntil && Date.now() < state.lockUntil && state.startedAt &&
+      Date.now() - state.startedAt > 10000) {
+    notify("已有领取在跑", "等它跑完或两分半后再点，避免两个脚本同时调用。");
+    $done({ title: "CF签到", content: "已有领取在跑" });
+  } else if (state.done["1"] && state.done["2"]) {
     if (manual) finish("今天已领完", "两个账号今天都已完成。");
     else $done({});
   } else {
@@ -183,6 +199,7 @@ if (mode === "capture") {
         state.notifiedStart = true;
         notify("开始自动领取", "账号" + state.account + " 开始，一轮可能要跑很多次调用，分批进行。");
       }
+      state.startedAt = Date.now(); saveState();
       var accNow = accounts2[String(state.account)];
       var batchCalls = 0;
       var batchStart = Date.now();
@@ -263,7 +280,7 @@ if (mode === "capture") {
             saveState();
             finish("可能需要重新登录",
               "账号" + state.account +
-              " 返回的不是正常数据，登录状态可能过期了。去 Safari 登录一次小苹果，脚本会自动重抓。");
+              " 返回的不是正常数据，登录状态可能过期了。先运行 xpg-set-account-" + state.account + "，再去 Safari 登录一次小苹果重抓。");
             return;
           }
           var msg = String(obj.msg || obj.message || "");
@@ -281,7 +298,7 @@ if (mode === "capture") {
             saveState();
             finish("登录过期",
               "账号" + state.account + " 返回「" + msg +
-              "」，去 Safari 重新登录一次小苹果，脚本会自动重抓后继续。");
+              "」，先运行 xpg-set-account-" + state.account + "，再去 Safari 重新登录一次小苹果重抓。");
             return;
           }
           // 注意：「已经领取」是单条活动的结果，服务器会一条条往下走，
