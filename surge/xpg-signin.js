@@ -13,8 +13,8 @@
 //   capture   抓取登录状态（http-request，模块里自动跑）
 //   set:1     接下来抓到的登录状态存为账号1
 //   set:2     接下来抓到的登录状态存为账号2
-//   cron      定时检查：到点后分批跑领取（模块里自动跑）
-//   run       立即跑一批（手动按钮）
+//   cron      定时检查：到点后一口气跑领取，被杀由下一轮续跑（模块里自动跑）
+//   run       立即一口气跑完（手动按钮）
 //   status    查看两个账号和今天的进度
 //   reset     清除今天的进度（不删账号）
 
@@ -153,7 +153,7 @@ if (mode === "capture") {
   } else if (!manual && (!state || state.date !== today()) &&
              (function(){ var h=new Date().getHours(), m=new Date().getMinutes();
                return h >= 8 && (h < START_HOUR || (h === START_HOUR && m < START_MINUTE)); })()) {
-    skipRun = true; $done({}); // 白天不自动开启新一轮，等 23:20；已开启的一轮可随时续跑
+    skipRun = true; $done({}); // 白天不自动开启新一轮，等 22:40；已开启的一轮可随时续跑
   } else if (!state || state.date !== today()) {
     state = {
       date: today(), account: 1, calls: 0,
@@ -204,7 +204,7 @@ if (mode === "capture") {
       var batchCalls = 0;
       var batchStart = Date.now();
       var callCap = MAX_CALLS_PER_ACCOUNT * 2;
-      var timeCap = 60 * 60 * 1000;
+      var timeCap = 110 * 60 * 1000; // 两个号总共约一个半小时，上限留足，避免中途停下等续跑跨零点
 
       function accountDone(reason) {
         state.done[String(state.account)] = true;
