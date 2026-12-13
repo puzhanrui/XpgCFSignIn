@@ -3,8 +3,8 @@
 #!system=ios
 
 [Script]
-xpg-probe-req = type=http-request, pattern=^https://www\.xpgweb\.com/, requires-body=true, max-size=65536, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=req
-xpg-probe-resp = type=http-response, pattern=^https://www\.xpgweb\.com/, requires-body=true, max-size=262144, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=resp
+xpg-probe-req = type=http-request, pattern=^https://[a-z0-9-]*\.?xpgweb\.com/, requires-body=true, max-size=65536, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=req
+xpg-probe-resp = type=http-response, pattern=^https://[a-z0-9-]*\.?xpgweb\.com/, requires-body=true, max-size=262144, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=resp
 xpg-probe-panel = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=panel
 xpg-probe-clear = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/xpg-probe.js, argument=clear
 
@@ -12,4 +12,4 @@ xpg-probe-clear = type=generic, timeout=10, script-update-interval=3600, script-
 xpg-probe-result = script-name=xpg-probe-panel, update-interval=60
 
 [MITM]
-hostname = %APPEND% www.xpgweb.com
+hostname = %APPEND% www.xpgweb.com, *.xpgweb.com

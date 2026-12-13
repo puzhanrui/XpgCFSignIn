@@ -83,6 +83,8 @@ if (mode === "panel") {
       if (e.j) s += " {" + e.j + "}";
       if (e.msg) s += " 「" + e.msg + "」";
       if (e.cap) s += " ⚠疑似验证码";
+      if (e.n) s += " ×" + e.n;
+      if (e.t) s += " @" + e.t;
       return s;
     });
     var text = lines.join("\n");
@@ -122,9 +124,15 @@ if (mode === "panel") {
         if (list2[n].m === entry.m && list2[n].p === entry.p &&
             (list2[n].act || "") === act) { i = n; break; }
       }
+      var now = new Date();
+      entry.t = now.getHours() + ":" +
+        ("0" + now.getMinutes()).slice(-2) + ":" +
+        ("0" + now.getSeconds()).slice(-2);
       if (i >= 0) {
+        entry.n = (list2[i].n || 1) + 1;
         for (var k2 in entry) list2[i][k2] = entry[k2];
       } else {
+        entry.n = 1;
         list2.push(entry);
       }
       save(list2);
