@@ -22,7 +22,8 @@ var ACC_KEY = "xpg_signin_accounts_v1";
 var SLOT_KEY = "xpg_signin_capture_slot_v1";
 var STATE_KEY = "xpg_signin_state_v1";
 
-var START_HOUR = 8;          // 每天几点开始（24 小时制）
+var START_HOUR = 23;         // 每天几点开始（24 小时制）
+var START_MINUTE = 20;       // 每天几分开始
 var BATCH_CALLS = 150;       // 每批最多调用次数
 var BATCH_MS = 110000;       // 每批最长运行毫秒
 var CALL_DELAY_MS = 500;     // 两次调用间隔，模拟页面节奏
@@ -41,7 +42,13 @@ function notify(title, body) {
   $notification.post("CF签到", title, body || "");
 }
 function today() {
+  // 一轮领取以每天 START_HOUR:START_MINUTE 为界，跨午夜续跑不重置进度：
+  // 没到今天的开始时间时，算昨天的那一轮。
   var d = new Date();
+  if (d.getHours() < START_HOUR ||
+      (d.getHours() === START_HOUR && d.getMinutes() < START_MINUTE)) {
+    d.setDate(d.getDate() - 1);
+  }
   return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 }
 function header(headers, name) {
@@ -103,7 +110,7 @@ if (mode === "capture") {
     "账号1：" + (acc["1"] ? "已保存登录状态" : "未抓取"),
     "账号2：" + (acc["2"] ? "已保存登录状态" : "未抓取"),
     "当前抓取槽位：账号" + ($persistentStore.read(SLOT_KEY) || "1"),
-    "每天开始时间：" + START_HOUR + ":00"
+    "每天开始时间：" + START_HOUR + ":" + ("0" + START_MINUTE).slice(-2)
   ];
   if (st && st.date === today()) {
     lines.push("今天进度：账号" + st.account + " 已调用 " + st.calls +
@@ -148,9 +155,6 @@ if (mode === "capture") {
   if (state.done["1"] && state.done["2"]) {
     if (manual) finish("今天已领完", "两个账号今天都已完成。");
     else $done({});
-  } else if (!manual && new Date().getHours() < START_HOUR &&
-             state.calls === 0 && !state.done["1"]) {
-    $done({}); // 还没到点
   } else {
     // 跳过没抓取或已完成的账号
     while (state.account <= 2 &&
