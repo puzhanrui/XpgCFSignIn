@@ -112,8 +112,8 @@ if (mode === "capture") {
     "当前抓取槽位：账号" + ($persistentStore.read(SLOT_KEY) || "1"),
     "每天开始时间：" + START_HOUR + ":" + ("0" + START_MINUTE).slice(-2)
   ];
-  if (st && st.date === today()) {
-    lines.push("今天进度：账号" + st.account + " 已调用 " + st.calls +
+  if (st && st.date) {
+    lines.push("进度（" + st.date + "轮）：账号" + st.account + " 已调用 " + st.calls +
       " 次" + (st.done["1"] ? "，账号1已完成" : "") +
       (st.done["2"] ? "，账号2已完成" : ""));
     if (st.lastMsg) lines.push("最后返回：" + st.lastMsg);
@@ -268,9 +268,9 @@ if (mode === "capture") {
               "」，去 Safari 重新登录一次小苹果，脚本会自动重抓后继续。");
             return;
           }
-          if (/完成|全部领取|已领取完|没有可领取|明天再来|结束/.test(msg) ||
-              (obj.code !== 0 && obj.code !== "0" && batchCalls > 3 &&
-               /已|完|无/.test(msg))) {
+          // 注意：「已经领取」是单条活动的结果，服务器会一条条往下走，
+          // 不能当成整轮完成。只有明确的整轮完成信号才停。
+          if (/全部.*完成|领取完成|已全部领取|没有可领取|明天再来|任务结束|领取结束/.test(msg)) {
             accountDone("服务器返回「" + msg + "」。");
             return;
           }
