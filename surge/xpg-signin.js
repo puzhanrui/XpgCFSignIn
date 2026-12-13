@@ -23,6 +23,7 @@ var SLOT_KEY = "xpg_signin_capture_slot_v1";
 var ARM_KEY = "xpg_signin_capture_armed_v1"; // {slot, until} 抓取窗口，过期自动关
 var STATE_KEY = "xpg_signin_state_v1";
 
+var PAUSE_CRON = true;       // 定时暂停中（手动运行不受影响），恢复时改 false
 var START_HOUR = 22;         // 每天几点开始（24 小时制，当天打完游戏后、零点前跑完）
 var START_MINUTE = 40;       // 每天几分开始
 var BATCH_CALLS = 150;       // 每批最多调用次数
@@ -127,7 +128,8 @@ if (mode === "capture") {
     "账号1：" + (acc["1"] ? "已保存登录状态" : "未抓取"),
     "账号2：" + (acc["2"] ? "已保存登录状态" : "未抓取"),
     "抓取窗口：" + (function(){ var a=readJSON(ARM_KEY,null); return (a && Date.now()<=a.until) ? "账号"+a.slot+"（开启中）" : "已关闭"; })(),
-    "每天开始时间：" + START_HOUR + ":" + ("0" + START_MINUTE).slice(-2)
+    "每天开始时间：" + START_HOUR + ":" + ("0" + START_MINUTE).slice(-2) +
+      (PAUSE_CRON ? "（定时已暂停）" : "")
   ];
   if (st && st.date) {
     lines.push("进度（" + st.date + "轮）：账号" + st.account + " 已调用 " + st.calls +
@@ -155,6 +157,8 @@ if (mode === "capture") {
   $done({ title: "CF签到", content: "已重置今天进度" });
 
 // ---------- 领取 ----------
+} else if (mode === "cron" && PAUSE_CRON) {
+  $done({}); // 定时已暂停，不自动开新轮也不续跑
 } else if (mode === "cron" || mode === "run") {
   var manual = mode === "run";
   var accounts2 = readJSON(ACC_KEY, {});
