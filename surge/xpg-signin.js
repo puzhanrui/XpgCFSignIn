@@ -126,6 +126,8 @@ if (mode === "capture") {
     lines.push("进度（" + st.date + "轮）：账号" + st.account + " 已调用 " + st.calls +
       " 次" + (st.done["1"] ? "，账号1已完成" : "") +
       (st.done["2"] ? "，账号2已完成" : ""));
+    lines.push("当前状态：" + ((st.lockUntil && Date.now() < st.lockUntil) ?
+      "正在跑" : "没在跑（已完成或等定时续跑）"));
     if (st.lastMsg) lines.push("最后返回：" + st.lastMsg);
     var summary = msgSummary(st) || st.lastSummary;
     if (summary) lines.push("返回汇总：" + summary);
@@ -308,6 +310,11 @@ if (mode === "capture") {
             return;
           }
           if (batchCalls % 20 === 0) saveState();
+          if (state.calls % 200 === 0) {
+            notify("领取进度",
+              "账号" + state.account + " 已调用 " + state.calls +
+              " 次，还在跑。最后返回：" + state.lastMsg);
+          }
           setTimeout(step, CALL_DELAY_MS);
         });
       }
