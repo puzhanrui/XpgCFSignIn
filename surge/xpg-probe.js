@@ -5,6 +5,24 @@
 // 用途：摸清领取接口长什么样，再写正式的定时签到脚本。
 
 var KEY = "xpg_probe_v1";
+var SEQ_KEY = "xpg_probe_seq_v1";
+
+// 只记 code 的指纹和长度，用来判断每次调用的 code 是否相同，永不记原值。
+function fingerprint(str) {
+  var h = 5381;
+  for (var i = 0; i < str.length; i++) {
+    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+  }
+  return h.toString(16);
+}
+function queryValue(qs, name) {
+  var parts = (qs || "").split("&");
+  for (var i = 0; i < parts.length; i++) {
+    var j = parts[i].indexOf("=");
+    if (j > 0 && parts[i].slice(0, j) === name) return parts[i].slice(j + 1);
+  }
+  return "";
+}
 
 function load() {
   try { return JSON.parse($persistentStore.read(KEY) || "[]"); }
@@ -87,6 +105,26 @@ if (mode === "panel") {
       if (e.t) s += " @" + e.t;
       return s;
     });
+    try {
+      var seq = JSON.parse($persistentStore.read(SEQ_KEY) || "[]");
+      if (seq.length) {
+        var fps = {}, msgs = {};
+        seq.forEach(function (e) {
+          fps[e.fp] = 1;
+          if (e.msg) msgs[e.msg] = 1;
+        });
+        lines.push("--- api.php 序列 ---");
+        lines.push("共调用 " + seq.length + " 次，code 指纹 " +
+          Object.keys(fps).length + " 种，code 长度 " +
+          seq.map(function (e) { return e.len; }).filter(function (v, i, a) {
+            return a.indexOf(v) === i;
+          }).join("/") );
+        lines.push("返回提示种类: " + Object.keys(msgs).join(" | "));
+        lines.push("最后3次: " + seq.slice(-3).map(function (e) {
+          return e.t + " " + (e.msg || "");
+        }).join(" ; "));
+      }
+    } catch (e9) {}
     var text = lines.join("\n");
     // 面板不一定显示（订阅过期就不显示），手动运行的结果也会被忽略，
     // 所以同时发一条通知，长按通知展开就能看全。
@@ -98,6 +136,7 @@ if (mode === "panel") {
   }
 } else if (mode === "clear") {
   $persistentStore.write("[]", KEY);
+  $persistentStore.write("[]", SEQ_KEY);
   $notification.post("CF探路", "记录已清空", "");
   $done({ title: "CF探路", content: "记录已清空" });
 } else if (mode === "req") {
@@ -172,6 +211,21 @@ if (mode === "panel") {
         } catch (e2) {}
       }
       save(list3);
+      if (u2.path === "/api.php") {
+        var codeVal = queryValue(u2.query, "code");
+        var seq2 = [];
+        try { seq2 = JSON.parse($persistentStore.read(SEQ_KEY) || "[]"); }
+        catch (e4) { seq2 = []; }
+        var now2 = new Date();
+        seq2.push({
+          t: now2.getHours() + ":" + ("0" + now2.getMinutes()).slice(-2) +
+            ":" + ("0" + now2.getSeconds()).slice(-2),
+          fp: fingerprint(codeVal),
+          len: codeVal.length,
+          msg: list3[j].msg || ""
+        });
+        $persistentStore.write(JSON.stringify(seq2.slice(-200)), SEQ_KEY);
+      }
     }
   } catch (e3) {}
   $done({});
