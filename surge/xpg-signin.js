@@ -1,0 +1,283 @@
+// CF签到（小苹果活动助手）自动领取脚本
+//
+// 原理：小苹果把穿越火线很多活动聚合在一起，点「开始领取」后页面会
+// 反复调用同一个接口 GET /api.php?code=...&_=<时间戳>，服务器自己
+// 挨个活动绑定/领取，一轮可能 1000 多次调用。本脚本不认识活动列表，
+// 只带着抓到的登录状态复刻这个调用循环，直到服务器返回完成。
+// 活动增减不用改脚本、不用重新抓包。
+//
+// 登录状态（Cookie + code）只存在手机本地 $persistentStore，
+// 不上传、不写进仓库。登录过期时通知用户手动登一次自动重抓。
+//
+// 模式（argument）：
+//   capture   抓取登录状态（http-request，模块里自动跑）
+//   set:1     接下来抓到的登录状态存为账号1
+//   set:2     接下来抓到的登录状态存为账号2
+//   cron      定时检查：到点后分批跑领取（模块里自动跑）
+//   run       立即跑一批（手动按钮）
+//   status    查看两个账号和今天的进度
+//   reset     清除今天的进度（不删账号）
+
+var ACC_KEY = "xpg_signin_accounts_v1";
+var SLOT_KEY = "xpg_signin_capture_slot_v1";
+var STATE_KEY = "xpg_signin_state_v1";
+
+var START_HOUR = 8;          // 每天几点开始（24 小时制）
+var BATCH_CALLS = 150;       // 每批最多调用次数
+var BATCH_MS = 110000;       // 每批最长运行毫秒
+var CALL_DELAY_MS = 500;     // 两次调用间隔，模拟页面节奏
+var MAX_CALLS_PER_ACCOUNT = 3000;
+
+function readJSON(key, fallback) {
+  try {
+    var v = $persistentStore.read(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch (e) { return fallback; }
+}
+function writeJSON(key, value) {
+  $persistentStore.write(JSON.stringify(value), key);
+}
+function notify(title, body) {
+  $notification.post("CF签到", title, body || "");
+}
+function today() {
+  var d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function header(headers, name) {
+  for (var k in headers) {
+    if (k.toLowerCase() === name) return headers[k];
+  }
+  return "";
+}
+function queryValue(url, name) {
+  var m = String(url).match(new RegExp("[?&]" + name + "=([^&#]*)"));
+  return m ? m[1] : "";
+}
+function pathOf(url) {
+  var m = String(url).match(/^https?:\/\/[^\/]+(\/[^?#]*)?/);
+  return (m && m[1]) || "/";
+}
+
+var mode = (typeof $argument === "string" && $argument) || "";
+
+// ---------- 抓取登录状态 ----------
+if (mode === "capture") {
+  try {
+    var path = pathOf($request.url);
+    var code = queryValue($request.url, "code");
+    var cookie = header($request.headers, "cookie");
+    if ((path === "/" || path === "/api.php") && code &&
+        cookie.indexOf("PHPSESSID") > -1) {
+      var slot = $persistentStore.read(SLOT_KEY) || "1";
+      var accounts = readJSON(ACC_KEY, {});
+      var old = accounts[slot] || {};
+      if (old.cookie !== cookie || old.code !== code) {
+        accounts[slot] = {
+          cookie: cookie,
+          code: code,
+          ua: header($request.headers, "user-agent"),
+          savedAt: new Date().toISOString()
+        };
+        writeJSON(ACC_KEY, accounts);
+        notify("账号" + slot + "登录状态已保存",
+          "之后每天会自动领取，不用再管。");
+      }
+    }
+  } catch (e) {}
+  $done({});
+
+// ---------- 选择抓取槽位 ----------
+} else if (mode === "set:1" || mode === "set:2") {
+  var slot2 = mode.slice(4);
+  $persistentStore.write(slot2, SLOT_KEY);
+  notify("接下来抓账号" + slot2,
+    "现在去 Safari 登录账号" + slot2 + "并打开小苹果页面，抓到会弹通知。");
+  $done({ title: "CF签到", content: "接下来抓账号" + slot2 });
+
+// ---------- 状态 ----------
+} else if (mode === "status") {
+  var acc = readJSON(ACC_KEY, {});
+  var st = readJSON(STATE_KEY, null);
+  var lines = [
+    "账号1：" + (acc["1"] ? "已保存登录状态" : "未抓取"),
+    "账号2：" + (acc["2"] ? "已保存登录状态" : "未抓取"),
+    "当前抓取槽位：账号" + ($persistentStore.read(SLOT_KEY) || "1"),
+    "每天开始时间：" + START_HOUR + ":00"
+  ];
+  if (st && st.date === today()) {
+    lines.push("今天进度：账号" + st.account + " 已调用 " + st.calls +
+      " 次" + (st.done["1"] ? "，账号1已完成" : "") +
+      (st.done["2"] ? "，账号2已完成" : ""));
+    if (st.lastMsg) lines.push("最后返回：" + st.lastMsg);
+    if (st.msgs && st.msgs.length) {
+      lines.push("见过的返回提示：" + st.msgs.join(" | "));
+    }
+  } else {
+    lines.push("今天还没开始领取。");
+  }
+  var text = lines.join("\n");
+  notify("状态", text);
+  $done({ title: "CF签到状态", content: text });
+
+// ---------- 重置今天进度 ----------
+} else if (mode === "reset") {
+  $persistentStore.write("", STATE_KEY);
+  notify("已重置", "今天的领取进度已清除，下次运行会从头跑。");
+  $done({ title: "CF签到", content: "已重置今天进度" });
+
+// ---------- 领取 ----------
+} else if (mode === "cron" || mode === "run") {
+  var manual = mode === "run";
+  var accounts2 = readJSON(ACC_KEY, {});
+  var state = readJSON(STATE_KEY, null);
+  if (!state || state.date !== today()) {
+    state = {
+      date: today(), account: 1, calls: 0,
+      done: {}, lastMsg: "", msgs: [], errors: 0, notifiedStart: false
+    };
+  }
+
+  function saveState() { writeJSON(STATE_KEY, state); }
+  function finish(title, body) {
+    saveState();
+    if (title) notify(title, body);
+    $done({ title: "CF签到", content: body || title || "" });
+  }
+
+  if (state.done["1"] && state.done["2"]) {
+    if (manual) finish("今天已领完", "两个账号今天都已完成。");
+    else $done({});
+  } else if (!manual && new Date().getHours() < START_HOUR &&
+             state.calls === 0 && !state.done["1"]) {
+    $done({}); // 还没到点
+  } else {
+    // 跳过没抓取或已完成的账号
+    while (state.account <= 2 &&
+           (state.done[String(state.account)] ||
+            !accounts2[String(state.account)])) {
+      if (!accounts2[String(state.account)] && !state.done[String(state.account)]) {
+        state.done[String(state.account)] = true;
+        if (manual || state.notifiedStart) {
+          notify("账号" + state.account + "未抓取登录状态",
+            "先运行 set:" + state.account + " 再登录一次小苹果。");
+        }
+      }
+      state.account++;
+      state.calls = 0;
+    }
+    if (state.account > 2) {
+      finish("今天领取完成", "两个账号都跑完了。最后返回：" + state.lastMsg);
+    } else {
+      if (!state.notifiedStart) {
+        state.notifiedStart = true;
+        notify("开始自动领取", "账号" + state.account + " 开始，一轮可能要跑很多次调用，分批进行。");
+      }
+      var accNow = accounts2[String(state.account)];
+      var batchCalls = 0;
+      var batchStart = Date.now();
+
+      function accountDone(reason) {
+        state.done[String(state.account)] = true;
+        notify("账号" + state.account + "领取完成",
+          "共调用 " + state.calls + " 次。" + reason);
+        state.account++;
+        state.calls = 0;
+        saveState();
+        // 同一批里接着跑下一个账号
+        if (state.account <= 2 && accounts2[String(state.account)] &&
+            Date.now() - batchStart < BATCH_MS) {
+          accNow = accounts2[String(state.account)];
+          step();
+        } else if (state.account > 2 ||
+                   (state.done["1"] && state.done["2"])) {
+          finish("今天领取完成", "两个账号都跑完了。");
+        } else {
+          finish("", "");
+        }
+      }
+
+      function step() {
+        if (batchCalls >= BATCH_CALLS ||
+            Date.now() - batchStart >= BATCH_MS) {
+          saveState();
+          if (manual) {
+            notify("本批跑完",
+              "账号" + state.account + " 已调用 " + state.calls +
+              " 次，最后返回：" + state.lastMsg +
+              "。定时任务会继续下一批，也可以再点一次立即运行。");
+          }
+          $done({ title: "CF签到", content: "本批完成，进度已保存" });
+          return;
+        }
+        if (state.calls >= MAX_CALLS_PER_ACCOUNT) {
+          accountDone("达到调用上限，先停下防异常。");
+          return;
+        }
+        var url = "https://www.xpgweb.com/api.php?code=" +
+          encodeURIComponent(accNow.code) + "&_=" + Date.now();
+        $httpClient.get({
+          url: url,
+          headers: {
+            "Cookie": accNow.cookie,
+            "User-Agent": accNow.ua ||
+              "Mozilla/5.0 (iPhone; CPU iPhone OS 15_3_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Mobile/15E148 Safari/604.1",
+            "Referer": "https://www.xpgweb.com/"
+          },
+          timeout: 20
+        }, function (error, response, data) {
+          batchCalls++;
+          state.calls++;
+          if (error || !data) {
+            state.errors++;
+            if (state.errors >= 5) {
+              state.errors = 0;
+              saveState();
+              finish("领取中断",
+                "账号" + state.account + " 连续请求失败，稍后定时任务会自动重试。");
+              return;
+            }
+            setTimeout(step, 2000);
+            return;
+          }
+          state.errors = 0;
+          var obj = null;
+          try { obj = JSON.parse(data); } catch (e) {}
+          if (!obj) {
+            // 返回的不是 JSON，多半是登录页或 WAF 拦截页
+            saveState();
+            finish("可能需要重新登录",
+              "账号" + state.account +
+              " 返回的不是正常数据，登录状态可能过期了。去 Safari 登录一次小苹果，脚本会自动重抓。");
+            return;
+          }
+          var msg = String(obj.msg || obj.message || "");
+          state.lastMsg = "code=" + obj.code + " " + msg;
+          if (msg && state.msgs.indexOf(msg) < 0) {
+            state.msgs.push(msg.slice(0, 40));
+            if (state.msgs.length > 20) state.msgs.shift();
+          }
+          if (/登录|过期|请先/.test(msg)) {
+            saveState();
+            finish("登录过期",
+              "账号" + state.account + " 返回「" + msg +
+              "」，去 Safari 重新登录一次小苹果，脚本会自动重抓后继续。");
+            return;
+          }
+          if (/完成|全部领取|已领取完|没有可领取|明天再来|结束/.test(msg) ||
+              (obj.code !== 0 && obj.code !== "0" && batchCalls > 3 &&
+               /已|完|无/.test(msg))) {
+            accountDone("服务器返回「" + msg + "」。");
+            return;
+          }
+          if (batchCalls % 20 === 0) saveState();
+          setTimeout(step, CALL_DELAY_MS);
+        });
+      }
+      step();
+    }
+  }
+
+} else {
+  $done({});
+}

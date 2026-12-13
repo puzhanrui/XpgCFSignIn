@@ -1,0 +1,15 @@
+#!name=CF签到自动领取（小苹果）
+#!desc=每天自动跑小苹果活动助手领取：两个账号各抓一次登录状态（只存手机本地），之后每天 8 点起分批调用小苹果自己的领取接口直到领完，活动增减不用改。登录过期会通知你手动登一次自动重抓。
+#!system=ios
+
+[Script]
+xpg-signin-capture = type=http-request, pattern=^https://[a-z0-9-]*\.?xpgweb\.com/, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=capture
+xpg-signin-cron = type=cron, cronexp="*/5 * * * *", wake-system=true, timeout=180, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=cron
+xpg-signin-run = type=generic, timeout=180, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=run
+xpg-signin-status = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=status
+xpg-set-account-1 = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=set:1
+xpg-set-account-2 = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-signin.js, argument=set:2
+xpg-signin-reset = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignin/main/surge/xpg-signin.js, argument=reset
+
+[MITM]
+hostname = %APPEND% www.xpgweb.com, *.xpgweb.com
