@@ -62,6 +62,13 @@ function queryValue(url, name) {
   var m = String(url).match(new RegExp("[?&]" + name + "=([^&#]*)"));
   return m ? m[1] : "";
 }
+function fmtDuration(ms) {
+  var sec = Math.round(ms / 1000);
+  var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s2 = sec % 60;
+  if (h > 0) return h + "小时" + m + "分";
+  if (m > 0) return m + "分" + s2 + "秒";
+  return s2 + "秒";
+}
 function msgSummary(state) {
   var counts = (state && state.msgCounts) || {};
   var keys = Object.keys(counts).sort(function (a, b) {
@@ -126,6 +133,9 @@ if (mode === "capture") {
     lines.push("进度（" + st.date + "轮）：账号" + st.account + " 已调用 " + st.calls +
       " 次" + (st.done["1"] ? "，账号1已完成" : "") +
       (st.done["2"] ? "，账号2已完成" : ""));
+    if (st.accountStartedAt) {
+      lines.push("本账号已跑：" + fmtDuration(Date.now() - st.accountStartedAt));
+    }
     lines.push("当前状态：" + ((st.lockUntil && Date.now() < st.lockUntil) ?
       "正在跑" : "没在跑（已完成或等定时续跑）"));
     if (st.lastMsg) lines.push("最后返回：" + st.lastMsg);
@@ -201,7 +211,11 @@ if (mode === "capture") {
         state.notifiedStart = true;
         notify("开始自动领取", "账号" + state.account + " 开始，一轮可能要跑很多次调用，一口气跑完。");
       }
-      state.startedAt = Date.now(); saveState();
+      state.startedAt = Date.now();
+      if (!state.accountStartedAt || state.calls === 0) {
+        state.accountStartedAt = Date.now();
+      }
+      saveState();
       var accNow = accounts2[String(state.account)];
       var batchCalls = 0;
       var batchStart = Date.now();
@@ -211,9 +225,12 @@ if (mode === "capture") {
       function accountDone(reason) {
         state.done[String(state.account)] = true;
         notify("账号" + state.account + "领取完成",
-          "共调用 " + state.calls + " 次。" + reason +
+          "共调用 " + state.calls + " 次，用时 " +
+          fmtDuration(Date.now() - (state.accountStartedAt || Date.now())) +
+          "。" + reason +
           (msgSummary(state) ? " 返回汇总：" + msgSummary(state) : ""));
         state.lastSummary = msgSummary(state);
+        state.accountStartedAt = Date.now();
         state.account++;
         state.calls = 0;
         state.msgCounts = {};
