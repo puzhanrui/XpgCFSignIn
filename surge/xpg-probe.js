@@ -25,6 +25,21 @@ function keysOf(qs) {
   return qs.split("&").map(function (p) { return p.split("=")[0]; })
     .filter(function (k) { return !!k; });
 }
+// 接口可能靠 action/type 这类参数区分绑定和领取，记录这类非敏感参数的值；
+// code/token 等一律不记值。
+function safeValues(qs) {
+  var out = {};
+  if (!qs) return out;
+  qs.split("&").forEach(function (pair) {
+    var i = pair.indexOf("=");
+    if (i < 0) return;
+    var k = pair.slice(0, i), v = pair.slice(i + 1);
+    if (/^(action|type|do|op|cmd|game|server|area|zone|region|act|method)$/i.test(k)) {
+      out[k] = decodeURIComponent(v).slice(0, 30);
+    }
+  });
+  return out;
+}
 function bodyKeys(body, contentType) {
   if (!body) return [];
   if (/json/i.test(contentType || "")) {
@@ -54,6 +69,14 @@ if (mode === "panel") {
     var lines = list.map(function (e) {
       var s = e.m + " " + e.p;
       if (e.q && e.q.length) s += " ?[" + e.q.join(",") + "]";
+      if (e.qv) {
+        var qv = Object.keys(e.qv).map(function (k) { return k + "=" + e.qv[k]; });
+        if (qv.length) s += " (" + qv.join(",") + ")";
+      }
+      if (e.bv) {
+        var bv = Object.keys(e.bv).map(function (k) { return k + "=" + e.bv[k]; });
+        if (bv.length) s += " (" + bv.join(",") + ")";
+      }
       if (e.b && e.b.length) s += " body[" + e.b.join(",") + "]";
       if (e.ck && e.ck.length) s += " cookie名[" + e.ck.join(",") + "]";
       if (e.s) s += " -> " + e.s;
@@ -84,14 +107,20 @@ if (mode === "panel") {
         m: $request.method,
         p: u.path,
         q: keysOf(u.query),
+        qv: safeValues(u.query),
+        bv: safeValues($request.body || ""),
         b: bodyKeys($request.body, header($request.headers, "content-type")),
         ck: (header($request.headers, "cookie") || "").split(";")
           .map(function (s) { return s.split("=")[0].trim(); })
           .filter(function (k) { return !!k; })
       };
+      var act = (entry.qv && (entry.qv.action || entry.qv.type || entry.qv.do)) ||
+        (entry.bv && (entry.bv.action || entry.bv.type || entry.bv.do)) || "";
+      entry.act = act;
       var i = -1;
       for (var n = 0; n < list2.length; n++) {
-        if (list2[n].m === entry.m && list2[n].p === entry.p) { i = n; break; }
+        if (list2[n].m === entry.m && list2[n].p === entry.p &&
+            (list2[n].act || "") === act) { i = n; break; }
       }
       if (i >= 0) {
         for (var k2 in entry) list2[i][k2] = entry[k2];
