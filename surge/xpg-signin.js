@@ -26,7 +26,7 @@ var START_HOUR = 23;         // 每天几点开始（24 小时制）
 var START_MINUTE = 20;       // 每天几分开始
 var BATCH_CALLS = 150;       // 每批最多调用次数
 var BATCH_MS = 110000;       // 每批最长运行毫秒
-var CALL_DELAY_MS = 500;     // 两次调用间隔，模拟页面节奏
+var CALL_DELAY_MS = 200;     // 两次调用间隔
 var MAX_CALLS_PER_ACCOUNT = 3000;
 
 function readJSON(key, fallback) {
@@ -60,6 +60,13 @@ function header(headers, name) {
 function queryValue(url, name) {
   var m = String(url).match(new RegExp("[?&]" + name + "=([^&#]*)"));
   return m ? m[1] : "";
+}
+function msgSummary(state) {
+  var counts = (state && state.msgCounts) || {};
+  var keys = Object.keys(counts).sort(function (a, b) {
+    return counts[b] - counts[a];
+  });
+  return keys.map(function (k) { return k + " ×" + counts[k]; }).join("，");
 }
 function pathOf(url) {
   var m = String(url).match(/^https?:\/\/[^\/]+(\/[^?#]*)?/);
@@ -117,9 +124,8 @@ if (mode === "capture") {
       " 次" + (st.done["1"] ? "，账号1已完成" : "") +
       (st.done["2"] ? "，账号2已完成" : ""));
     if (st.lastMsg) lines.push("最后返回：" + st.lastMsg);
-    if (st.msgs && st.msgs.length) {
-      lines.push("见过的返回提示：" + st.msgs.join(" | "));
-    }
+    var summary = msgSummary(st) || st.lastSummary;
+    if (summary) lines.push("返回汇总：" + summary);
   } else {
     lines.push("今天还没开始领取。");
   }
@@ -141,7 +147,7 @@ if (mode === "capture") {
   if (!state || state.date !== today()) {
     state = {
       date: today(), account: 1, calls: 0,
-      done: {}, lastMsg: "", msgs: [], errors: 0, notifiedStart: false
+      done: {}, lastMsg: "", msgs: [], msgCounts: {}, errors: 0, notifiedStart: false
     };
   }
 
@@ -180,17 +186,22 @@ if (mode === "capture") {
       var accNow = accounts2[String(state.account)];
       var batchCalls = 0;
       var batchStart = Date.now();
+      var callCap = manual ? MAX_CALLS_PER_ACCOUNT * 2 : BATCH_CALLS;
+      var timeCap = manual ? 30 * 60 * 1000 : BATCH_MS;
 
       function accountDone(reason) {
         state.done[String(state.account)] = true;
         notify("账号" + state.account + "领取完成",
-          "共调用 " + state.calls + " 次。" + reason);
+          "共调用 " + state.calls + " 次。" + reason +
+          (msgSummary(state) ? " 返回汇总：" + msgSummary(state) : ""));
+        state.lastSummary = msgSummary(state);
         state.account++;
         state.calls = 0;
+        state.msgCounts = {};
         saveState();
         // 同一批里接着跑下一个账号
         if (state.account <= 2 && accounts2[String(state.account)] &&
-            Date.now() - batchStart < BATCH_MS) {
+            Date.now() - batchStart < timeCap) {
           accNow = accounts2[String(state.account)];
           step();
         } else if (state.account > 2 ||
@@ -202,8 +213,8 @@ if (mode === "capture") {
       }
 
       function step() {
-        if (batchCalls >= BATCH_CALLS ||
-            Date.now() - batchStart >= BATCH_MS) {
+        if (batchCalls >= callCap ||
+            Date.now() - batchStart >= timeCap) {
           saveState();
           if (manual) {
             notify("本批跑完",
@@ -257,9 +268,14 @@ if (mode === "capture") {
           }
           var msg = String(obj.msg || obj.message || "");
           state.lastMsg = "code=" + obj.code + " " + msg;
-          if (msg && state.msgs.indexOf(msg) < 0) {
-            state.msgs.push(msg.slice(0, 40));
-            if (state.msgs.length > 20) state.msgs.shift();
+          if (msg) {
+            var key = msg.slice(0, 40);
+            state.msgCounts = state.msgCounts || {};
+            state.msgCounts[key] = (state.msgCounts[key] || 0) + 1;
+            if (state.msgs.indexOf(msg) < 0) {
+              state.msgs.push(key);
+              if (state.msgs.length > 20) state.msgs.shift();
+            }
           }
           if (/登录|过期|请先/.test(msg)) {
             saveState();
