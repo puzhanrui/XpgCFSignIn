@@ -1,0 +1,15 @@
+#!name=CF签到探路（抓领取接口）
+#!desc=只记录小苹果请求的结构（地址、参数名、返回状态和提示），不记录 Cookie 值和账号信息。装好并开启 MITM 后，手动登录领取一次，再看首页「CF探路结果」面板，截图发我。探路完可以删掉这个模块。
+#!system=ios
+
+[Script]
+CF探路-请求 = type=http-request, pattern=^https://www\.xpgweb\.com/, requires-body=true, max-size=65536, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-probe.js, argument=req
+CF探路-响应 = type=http-response, pattern=^https://www\.xpgweb\.com/, requires-body=true, max-size=262144, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-probe.js, argument=resp
+CF探路-结果 = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-probe.js, argument=panel
+CF探路-清空 = type=generic, timeout=10, script-update-interval=3600, script-path=https://raw.githubusercontent.com/puzhanrui/XpgCFSignIn/main/surge/xpg-probe.js, argument=clear
+
+[Panel]
+CF探路结果 = script-name=CF探路-结果, update-interval=60
+
+[MITM]
+hostname = %APPEND% www.xpgweb.com
