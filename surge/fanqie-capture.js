@@ -200,8 +200,7 @@ function report() {
   var text = lines.join("\n");
   try { console.log(text); } catch (e) {}
   try { if ($surge && $surge.logbook) $surge.logbook(text); } catch (e) {}
-  notify("番茄抓包报告",
-    "广告候选 " + candidates.length + " 个域名。完整名单在 Surge 首页「番茄抓包」面板，截图发给 Muse。");
+  notify("番茄抓包报告（长按展开截图发 Muse）", text);
   $done({ title: "番茄抓包差集", content: text, style: candidates.length ? "alert" : "good" });
 }
 
