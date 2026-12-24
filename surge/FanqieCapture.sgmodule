@@ -1,0 +1,20 @@
+#!name=番茄抓包分析（临时，抓完关闭）
+#!desc=域名级抓包：不开 MitM、不记网址参数和 Cookie，只记域名+次数+时间，数据只存手机本地。用法：先关 v5 去广告模块 → 运行 fanqie-capture-start-baseline 只看小说几分钟 → stop → 运行 fanqie-capture-start-ad 触发广告（广告出现时运行 mark 打点）→ stop → 运行 report，面板截图发 Muse。抓完关闭本模块、重新打开 v5。
+#!system=ios
+
+[Script]
+fanqie-capture-rule = type=rule, timeout=3, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=rule
+fanqie-capture-start-baseline = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=start:baseline
+fanqie-capture-start-ad = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=start:ad
+fanqie-capture-mark = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=mark
+fanqie-capture-stop = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=stop
+fanqie-capture-report = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=report
+fanqie-capture-status = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=status
+fanqie-capture-reset = type=generic, timeout=10, script-update-interval=3600, script-path=https://cdn.jsdelivr.net/gh/puzhanrui/XpgCFSignIn@main/surge/fanqie-capture.js, argument=reset
+
+[Rule]
+# 永远 matched:false，只记录不改变走向，后面的 v5 等规则照常生效
+SCRIPT,fanqie-capture-rule,DIRECT
+
+[Panel]
+FanqieCapture = title="番茄抓包",content="两轮抓完后点刷新看差集报告",style=info,script-name=fanqie-capture-report
